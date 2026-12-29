@@ -7,3 +7,4 @@ dist-ssr
 .env.*
 c-program/student_bst
 c-program/student_bst_san
+*.dSYM/
