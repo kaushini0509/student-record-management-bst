@@ -8,7 +8,9 @@ import {
   X,
   Search,
   Trash2,
-  Sparkles
+  Sparkles,
+  Snowflake,
+  Unlock
 } from 'lucide-react';
 
 function getNodeRadius(usn) {
@@ -38,7 +40,10 @@ export default function BSTVisualizer({
   hasActiveHighlight = false,
   onClearHighlights,
   onQuickSearch,
-  onQuickDelete
+  onQuickDelete,
+  onQuickFreeze,
+  onQuickUnfreeze,
+  frozenUsn = null
 }) {
   const containerRef = useRef(null);
   const [zoom, setZoom] = useState(1);
@@ -261,6 +266,10 @@ export default function BSTVisualizer({
           <span className="w-3 h-3 rounded-full bg-emerald-600 ring-2 ring-emerald-300" />
           Traversal Active
         </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-full bg-cyan-100 border-2 border-dashed border-cyan-600" />
+          Frozen (No Insert)
+        </span>
         <span className="ml-auto hidden sm:inline-flex items-center gap-2 text-slate-500 font-mono text-[10px]">
           <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 font-semibold">L</span>
           Left (&lt; parent)
@@ -333,6 +342,9 @@ export default function BSTVisualizer({
                   <filter id="glowEmerald" x="-50%" y="-50%" width="200%" height="200%">
                     <feDropShadow dx="0" dy="0" stdDeviation="6" floodColor="#059669" floodOpacity="0.5" />
                   </filter>
+                  <filter id="glowCyan" x="-50%" y="-50%" width="200%" height="200%">
+                    <feDropShadow dx="0" dy="0" stdDeviation="5" floodColor="#0891B2" floodOpacity="0.45" />
+                  </filter>
                 </defs>
 
                 {/* Edges */}
@@ -404,6 +416,13 @@ export default function BSTVisualizer({
                       strokeWidth = 3.2;
                       textColor = '#FFFFFF';
                     }
+                    if (node.isFrozen) {
+                      fill = node.isRoot ? '#083344' : '#ECFEFF';
+                      stroke = '#0891B2';
+                      strokeWidth = 3.2;
+                      textColor = node.isRoot ? '#ECFEFF' : '#164E63';
+                      filter = 'url(#glowCyan)';
+                    }
                     if (isRangeMatch) {
                       fill = node.isRoot ? '#0C4A6E' : '#E0F2FE';
                       stroke = '#0284C7';
@@ -470,6 +489,17 @@ export default function BSTVisualizer({
                             />
                           )}
 
+                          {/* Frozen outer dashed lock ring */}
+                          {node.isFrozen && (
+                            <circle
+                              r={r + 5}
+                              fill="none"
+                              stroke="#06B6D4"
+                              strokeWidth={2}
+                              strokeDasharray="5 3"
+                            />
+                          )}
+
                           {/* Main Node Circle */}
                           <circle
                             r={r}
@@ -501,6 +531,32 @@ export default function BSTVisualizer({
                                 fill="#0B192C"
                               >
                                 ROOT
+                              </text>
+                            </g>
+                          )}
+
+                          {/* Frozen badge (above if non-root, below if root so badges never collide) */}
+                          {node.isFrozen && (
+                            <g transform={`translate(0, ${node.isRoot ? r + 29 : -r - 14})`}>
+                              <rect
+                                x={-28}
+                                y={-8.5}
+                                width={56}
+                                height={16}
+                                rx={8}
+                                fill="#0891B2"
+                                stroke="#FFFFFF"
+                                strokeWidth={1.5}
+                              />
+                              <text
+                                y={2.8}
+                                textAnchor="middle"
+                                fontSize="8"
+                                fontWeight="800"
+                                fontFamily="JetBrains Mono, monospace"
+                                fill="#FFFFFF"
+                              >
+                                FROZEN
                               </text>
                             </g>
                           )}
@@ -589,6 +645,11 @@ export default function BSTVisualizer({
               <span>L: {hoveredNode.leftUsn ?? 'null'}</span>
               <span>R: {hoveredNode.rightUsn ?? 'null'}</span>
             </div>
+            {hoveredNode.isFrozen && (
+              <div className="mt-1.5 px-2 py-1 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-semibold">
+                Frozen — further insertions blocked
+              </div>
+            )}
           </div>
         )}
 
@@ -604,6 +665,12 @@ export default function BSTVisualizer({
                   <span className="px-1.5 py-0.5 rounded-full bg-navy-900 text-white text-[10px] font-semibold">
                     {selectedNode.role}
                   </span>
+                  {selectedNode.isFrozen && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-cyan-600 text-white text-[10px] font-semibold inline-flex items-center gap-0.5">
+                      <Snowflake className="w-2.5 h-2.5" />
+                      Frozen
+                    </span>
+                  )}
                 </div>
                 <p className="mt-0.5 font-semibold text-slate-700 break-words">
                   {selectedNode.name}
@@ -654,23 +721,58 @@ export default function BSTVisualizer({
               </div>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2">
               <button
                 type="button"
-                onClick={() => onQuickSearch(selectedNode.usn)}
-                className="flex-1 py-1.5 px-2.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
+                onClick={() =>
+                  selectedNode.isFrozen
+                    ? onQuickUnfreeze(selectedNode.usn)
+                    : onQuickFreeze(selectedNode.usn)
+                }
+                disabled={!selectedNode.isFrozen && frozenUsn !== null && frozenUsn !== selectedNode.usn}
+                title={
+                  !selectedNode.isFrozen && frozenUsn !== null && frozenUsn !== selectedNode.usn
+                    ? `Only 1 node can be frozen at a time (USN ${frozenUsn} is frozen)`
+                    : selectedNode.isFrozen
+                    ? 'Unfreeze this node to allow insertions again'
+                    : 'Freeze this node to block further insertions'
+                }
+                className={`w-full py-1.5 px-2.5 rounded-lg font-semibold flex items-center justify-center gap-1 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  selectedNode.isFrozen
+                    ? 'bg-cyan-600 hover:bg-cyan-700 text-white'
+                    : 'bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200'
+                }`}
               >
-                <Search className="w-3 h-3" />
-                Search
+                {selectedNode.isFrozen ? (
+                  <>
+                    <Unlock className="w-3 h-3" />
+                    Unfreeze Node
+                  </>
+                ) : (
+                  <>
+                    <Snowflake className="w-3 h-3" />
+                    Freeze Node
+                  </>
+                )}
               </button>
-              <button
-                type="button"
-                onClick={() => onQuickDelete(selectedNode.usn)}
-                className="flex-1 py-1.5 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" />
-                Delete
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onQuickSearch(selectedNode.usn)}
+                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
+                >
+                  <Search className="w-3 h-3" />
+                  Search
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onQuickDelete(selectedNode.usn)}
+                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Delete
+                </button>
+              </div>
             </div>
           </div>
         )}

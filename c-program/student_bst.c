@@ -22,14 +22,16 @@ typedef struct StudentNode {
     int usn;
     char name[MAX_NAME_LEN];
     double cgpa;
+    bool isFrozen; /* When true, no further insertions are allowed into this node/subtree */
     struct StudentNode *left;
     struct StudentNode *right;
 } StudentNode;
 
-/* Tracks runtime statistics for the most recent search operation */
+/* Tracks runtime statistics for search and freeze state */
 typedef struct SearchStats {
     bool hasSearched;
     int lastComparisons;
+    int frozenUsn; /* 0 means no node is currently frozen (max 1 frozen node) */
 } SearchStats;
 
 /* ======================= Utility & Input Helpers ======================= */
@@ -204,9 +206,76 @@ static StudentNode *createNode(int usn, const char *name, double cgpa) {
     node->usn = usn;
     snprintf(node->name, sizeof(node->name), "%s", name);
     node->cgpa = cgpa;
+    node->isFrozen = false;
     node->left = NULL;
     node->right = NULL;
     return node;
+}
+
+static StudentNode *findNode(StudentNode *root, int usn) {
+    StudentNode *current = root;
+    while (current != NULL) {
+        if (usn == current->usn) {
+            return current;
+        }
+        current = (usn < current->usn) ? current->left : current->right;
+    }
+    return NULL;
+}
+
+/*
+ * Freeze 1 node so no further insertions are allowed into it or its subtree.
+ */
+static void freezeNode(StudentNode *root, int usn, SearchStats *stats) {
+    if (root == NULL) {
+        printf("\n  [Notice] The Binary Search Tree is empty. Nothing to freeze.\n");
+        return;
+    }
+    StudentNode *target = findNode(root, usn);
+    if (target == NULL) {
+        printf("\n  [Notice] Student with USN %d not found. Cannot freeze.\n", usn);
+        return;
+    }
+    if (target->isFrozen) {
+        printf("\n  [Notice] Node USN %d (%s) is already frozen.\n", target->usn, target->name);
+        return;
+    }
+    if (stats->frozenUsn != 0) {
+        StudentNode *existing = findNode(root, stats->frozenUsn);
+        if (existing != NULL) {
+            printf("\n  [Blocked] Only 1 node can be frozen at a time. "
+                   "Unfreeze USN %d (%s) first.\n",
+                   existing->usn, existing->name);
+        } else {
+            printf("\n  [Blocked] Only 1 node can be frozen at a time. "
+                   "Unfreeze USN %d first.\n",
+                   stats->frozenUsn);
+        }
+        return;
+    }
+
+    target->isFrozen = true;
+    stats->frozenUsn = target->usn;
+    printf("\n  [Frozen] Node USN %d (%s) is now FROZEN.\n", target->usn, target->name);
+    printf("  Further insertions to this node or its subtree are now blocked.\n");
+}
+
+static void unfreezeNode(StudentNode *root, SearchStats *stats) {
+    if (stats->frozenUsn == 0) {
+        printf("\n  [Notice] No node is currently frozen.\n");
+        return;
+    }
+    StudentNode *target = findNode(root, stats->frozenUsn);
+    int oldUsn = stats->frozenUsn;
+    if (target != NULL) {
+        target->isFrozen = false;
+        printf("\n  [Unfrozen] Node USN %d (%s) is now unfrozen. "
+               "Insertions are allowed again.\n",
+               target->usn, target->name);
+    } else {
+        printf("\n  [Unfrozen] Cleared frozen state for USN %d.\n", oldUsn);
+    }
+    stats->frozenUsn = 0;
 }
 
 static int getNodeCount(const StudentNode *root) {
@@ -280,6 +349,16 @@ static void insertStudent(StudentNode **root, int usn, const char *name, double 
             return;
         }
 
+        if (current->isFrozen) {
+            printf("\n  [Blocked] Insertion blocked: Node USN %d (%s) is FROZEN.\n",
+                   current->usn, current->name);
+            printf("  Further insertion to this node or its subtree is not allowed.\n");
+            printf("  Comparisons: %d | Stopped At Path: ", comparisons);
+            printPath(path, pathLen);
+            printf("\n");
+            return;
+        }
+
         if (usn < current->usn) {
             if (current->left == NULL) {
                 current->left = createNode(usn, name, cgpa);
@@ -341,6 +420,8 @@ static StudentNode *searchStudent(StudentNode *root, int usn, SearchStats *stats
                    (current == root) ? "Root Node"
                    : (current->left == NULL && current->right == NULL) ? "Leaf Node"
                    : "Internal Node");
+            printf("  | Status      : %-29s |\n",
+                   current->isFrozen ? "FROZEN (No Insert)" : "Active");
             printf("  | Comparisons : %-29d |\n", comparisons);
             printf("  +---------------------------------------------+\n");
             printf("  Traversal Path: ");
@@ -405,6 +486,12 @@ static void deleteStudent(StudentNode **root, int usn) {
         return;
     }
 
+    if (current->isFrozen) {
+        printf("\n  [Blocked] Cannot delete frozen node USN %d (%s). Unfreeze it first.\n",
+               current->usn, current->name);
+        return;
+    }
+
     bool wasRoot = (current == *root);
     int deletedUsn = current->usn;
     char deletedName[MAX_NAME_LEN];
@@ -450,6 +537,13 @@ static void deleteStudent(StudentNode **root, int usn) {
     StudentNode *successorParent = NULL;
     StudentNode *successor = findMinWithParent(current->right, current, &successorParent);
 
+    if (successor->isFrozen) {
+        printf("\n  [Blocked] Cannot delete USN %d because its inorder successor "
+               "USN %d (%s) is frozen. Unfreeze USN %d first.\n",
+               current->usn, successor->usn, successor->name, successor->usn);
+        return;
+    }
+
     int successorUsn = successor->usn;
     char successorName[MAX_NAME_LEN];
     double successorCgpa = successor->cgpa;
@@ -481,13 +575,14 @@ static void inorderTableRows(const StudentNode *node, const StudentNode *root) {
         return;
     }
     inorderTableRows(node->left, root);
-    printf("  | %-10d | %-30.30s | %-6.2f | %-8s |\n",
+    printf("  | %-10d | %-30.30s | %-6.2f | %-8s | %-6s |\n",
            node->usn,
            node->name,
            node->cgpa,
            (node == root) ? "ROOT"
            : (node->left == NULL && node->right == NULL) ? "Leaf"
-           : "Internal");
+           : "Internal",
+           node->isFrozen ? "FROZEN" : "Active");
     inorderTableRows(node->right, root);
 }
 
@@ -498,11 +593,11 @@ static void displayAllStudents(const StudentNode *root) {
         printf("  The Binary Search Tree is empty (root = NULL).\n");
         return;
     }
-    printf("  +------------+--------------------------------+--------+----------+\n");
-    printf("  | USN        | Student Name                   | CGPA   | Role     |\n");
-    printf("  +------------+--------------------------------+--------+----------+\n");
+    printf("  +------------+--------------------------------+--------+----------+--------+\n");
+    printf("  | USN        | Student Name                   | CGPA   | Role     | Status |\n");
+    printf("  +------------+--------------------------------+--------+----------+--------+\n");
     inorderTableRows(root, root);
-    printf("  +------------+--------------------------------+--------+----------+\n");
+    printf("  +------------+--------------------------------+--------+----------+--------+\n");
     printf("  Total Records: %d (ascending order directly from inorder traversal)\n",
            getNodeCount(root));
 }
@@ -622,13 +717,18 @@ static void printTreeRecursive(const StudentNode *node, const char *prefix,
 
     /* Print current node */
     if (isRoot) {
-        printf("  %d [ROOT] (%s, %.2f)\n", node->usn, node->name, node->cgpa);
+        printf("  %d [ROOT]%s (%s, %.2f)\n",
+               node->usn,
+               node->isFrozen ? " [FROZEN]" : "",
+               node->name,
+               node->cgpa);
     } else {
-        printf("  %s%s-- %d [%c] (%s, %.2f)\n",
+        printf("  %s%s-- %d [%c]%s (%s, %.2f)\n",
                prefix,
                isRight ? "/" : "\\",
                node->usn,
                isRight ? 'R' : 'L',
+               node->isFrozen ? " [FROZEN]" : "",
                node->name,
                node->cgpa);
     }
@@ -679,6 +779,11 @@ static void printStats(const StudentNode *root, const SearchStats *stats) {
     } else {
         printf("  | Last Search Comparisons : %-36s |\n", "- (No search yet)");
     }
+    if (stats->frozenUsn != 0) {
+        printf("  | Frozen Node (Max 1)     : %-36d |\n", stats->frozenUsn);
+    } else {
+        printf("  | Frozen Node (Max 1)     : %-36s |\n", "- (None frozen)");
+    }
     printf("  +----------------------------------------------------------------+\n");
 }
 
@@ -696,23 +801,30 @@ static void printMenu(const StudentNode *root, const SearchStats *stats) {
     } else {
         printf("EMPTY");
     }
-    printf(" | Last Search Comps: ");
+    printf(" | Frozen: ");
+    if (stats->frozenUsn != 0) {
+        printf("%d", stats->frozenUsn);
+    } else {
+        printf("NONE");
+    }
+    printf(" | Search Comps: ");
     if (stats->hasSearched) {
         printf("%d\n", stats->lastComparisons);
     } else {
         printf("-\n");
     }
     printf("--------------------------------------------------------------------\n");
-    printf("  1. Insert Student\n");
-    printf("  2. Search Student (by USN)\n");
-    printf("  3. Delete Student (by USN - Cases 1, 2 & 3)\n");
-    printf("  4. Display All Students (Inorder Table)\n");
-    printf("  5. Range Search (Lower USN to Upper USN)\n");
-    printf("  6. Visualize BST Structure\n");
-    printf("  7. Tree Traversals (Inorder / Preorder / Postorder)\n");
-    printf("  8. View Full Dashboard Statistics\n");
-    printf("  9. Reset Tree (Delete All Records)\n");
-    printf("  0. Exit\n");
+    printf("  1.  Insert Student\n");
+    printf("  2.  Search Student (by USN)\n");
+    printf("  3.  Delete Student (by USN - Cases 1, 2 & 3)\n");
+    printf("  4.  Display All Students (Inorder Table)\n");
+    printf("  5.  Range Search (Lower USN to Upper USN)\n");
+    printf("  6.  Visualize BST Structure\n");
+    printf("  7.  Tree Traversals (Inorder / Preorder / Postorder)\n");
+    printf("  8.  View Full Dashboard Statistics\n");
+    printf("  9.  Freeze / Unfreeze a Node (Max 1 Frozen Node)\n");
+    printf("  10. Reset Tree (Delete All Records)\n");
+    printf("  0.  Exit\n");
     printf("====================================================================\n");
 }
 
@@ -762,7 +874,7 @@ static void handleTraversalsMenu(const StudentNode *root) {
 int main(void) {
     /* Starts strictly EMPTY — no hardcoded or prepopulated student records */
     StudentNode *root = NULL;
-    SearchStats stats = { .hasSearched = false, .lastComparisons = 0 };
+    SearchStats stats = { .hasSearched = false, .lastComparisons = 0, .frozenUsn = 0 };
     char buf[INPUT_BUF_SIZE];
 
     printf("\n  Initialized an empty Binary Search Tree (root = NULL).\n");
@@ -770,14 +882,14 @@ int main(void) {
 
     while (true) {
         printMenu(root, &stats);
-        if (!readLine("  Select option (0-9): ", buf, sizeof(buf))) {
+        if (!readLine("  Select option (0-10): ", buf, sizeof(buf))) {
             printf("\n  EOF detected. Cleaning up memory and exiting...\n");
             break;
         }
 
         int choice = -1;
-        if (!parseNonNegativeInt(buf, &choice) || choice > 9) {
-            printf("  [Error] Invalid choice. Please enter a number from 0 to 9.\n");
+        if (!parseNonNegativeInt(buf, &choice) || choice > 10) {
+            printf("  [Error] Invalid choice. Please enter a number from 0 to 10.\n");
             continue;
         }
 
@@ -848,7 +960,41 @@ int main(void) {
             case 8:
                 printStats(root, &stats);
                 break;
-            case 9:
+            case 9: {
+                printf("\n  --- Freeze / Unfreeze Node (Max 1 Frozen) ---\n");
+                if (stats.frozenUsn != 0) {
+                    char ans[INPUT_BUF_SIZE];
+                    printf("  Currently frozen node: USN %d.\n", stats.frozenUsn);
+                    printf("    1. Unfreeze USN %d\n", stats.frozenUsn);
+                    printf("    2. Try freezing another USN (will enforce max-1 rule)\n");
+                    if (!readLine("  Choose (1-2): ", ans, sizeof(ans))) {
+                        freeTree(&root);
+                        return 0;
+                    }
+                    if (strcmp(ans, "1") == 0) {
+                        unfreezeNode(root, &stats);
+                    } else if (strcmp(ans, "2") == 0) {
+                        int usn = 0;
+                        if (!promptPositiveInt("  Enter USN to freeze: ", &usn)) {
+                            freeTree(&root);
+                            return 0;
+                        }
+                        freezeNode(root, usn, &stats);
+                    } else {
+                        printf("  [Error] Invalid choice.\n");
+                    }
+                } else {
+                    int usn = 0;
+                    if (!promptPositiveInt("  Enter USN to freeze: ", &usn)) {
+                        freeTree(&root);
+                        return 0;
+                    }
+                    freezeNode(root, usn, &stats);
+                }
+                visualizeBST(root);
+                break;
+            }
+            case 10:
                 if (root == NULL) {
                     printf("\n  [Notice] The BST is already empty.\n");
                 } else {
@@ -856,6 +1002,7 @@ int main(void) {
                     freeTree(&root);
                     stats.hasSearched = false;
                     stats.lastComparisons = 0;
+                    stats.frozenUsn = 0;
                     printf("\n  [Success] Freed %d node(s). BST reset to empty (root = NULL).\n",
                            removed);
                 }

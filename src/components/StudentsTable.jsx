@@ -1,11 +1,14 @@
 import React from 'react';
-import { Table2, Search, Trash2, ArrowUpNarrowWide } from 'lucide-react';
+import { Table2, Search, Trash2, ArrowUpNarrowWide, Snowflake, Unlock } from 'lucide-react';
 
 export default function StudentsTable({
   students,
   highlightedUsn,
+  frozenUsn,
   onSearchUsn,
-  onDeleteUsn
+  onDeleteUsn,
+  onFreezeUsn,
+  onUnfreezeUsn
 }) {
   return (
     <section
@@ -72,6 +75,12 @@ export default function StudentsTable({
                             Root
                           </span>
                         )}
+                        {student.isFrozen && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-100 text-cyan-800 border border-cyan-300 text-[10px] font-sans font-bold uppercase inline-flex items-center gap-0.5">
+                            <Snowflake className="w-2.5 h-2.5" />
+                            Frozen
+                          </span>
+                        )}
                       </span>
                     </td>
                     <td className="py-3 px-5 font-medium text-slate-800">
@@ -100,6 +109,39 @@ export default function StudentsTable({
                         >
                           <Search className="w-3 h-3" />
                           Search
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            student.isFrozen
+                              ? onUnfreezeUsn(student.usn)
+                              : onFreezeUsn(student.usn)
+                          }
+                          disabled={!student.isFrozen && frozenUsn !== null && frozenUsn !== student.usn}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                            student.isFrozen
+                              ? 'bg-cyan-600 hover:bg-cyan-700 text-white'
+                              : 'bg-cyan-50 hover:bg-cyan-100 text-cyan-800'
+                          }`}
+                          title={
+                            student.isFrozen
+                              ? `Unfreeze USN ${student.usn}`
+                              : frozenUsn !== null
+                              ? `Only 1 node can be frozen at a time (USN ${frozenUsn} is frozen)`
+                              : `Freeze USN ${student.usn}`
+                          }
+                        >
+                          {student.isFrozen ? (
+                            <>
+                              <Unlock className="w-3 h-3" />
+                              Unfreeze
+                            </>
+                          ) : (
+                            <>
+                              <Snowflake className="w-3 h-3" />
+                              Freeze
+                            </>
+                          )}
                         </button>
                         <button
                           type="button"

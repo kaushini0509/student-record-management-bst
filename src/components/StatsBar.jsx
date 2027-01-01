@@ -1,5 +1,5 @@
 import React from 'react';
-import { Users, Layers, Crown, CircleDot, Activity } from 'lucide-react';
+import { Users, Layers, Crown, CircleDot, Activity, Snowflake } from 'lucide-react';
 
 export default function StatsBar({ stats, lastSearchComparisons }) {
   const cards = [
@@ -40,13 +40,26 @@ export default function StatsBar({ stats, lastSearchComparisons }) {
           : 'No search performed',
       icon: Activity,
       accent: 'text-emerald-600 bg-emerald-50 border-emerald-100'
+    },
+    {
+      label: 'Frozen Node',
+      value: stats.frozenUsn !== null ? stats.frozenUsn : '—',
+      hint:
+        stats.frozenUsn !== null
+          ? `Locked: ${stats.frozenName}`
+          : 'Max 1 node allowed',
+      icon: Snowflake,
+      accent:
+        stats.frozenUsn !== null
+          ? 'text-cyan-700 bg-cyan-100 border-cyan-300'
+          : 'text-slate-500 bg-slate-100 border-slate-200'
     }
   ];
 
   return (
     <section
       aria-label="Dashboard Statistics"
-      className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5"
+      className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5"
     >
       {cards.map(({ label, value, hint, icon: Icon, accent }) => (
         <div

@@ -8,6 +8,7 @@ export class StudentNode {
     this.cgpa = cgpa; // Floating-point number between 0 and 10
     this.left = null; // Left child (USN < this.usn)
     this.right = null; // Right child (USN > this.usn)
+    this.isFrozen = false; // When true, no further insertions are allowed into this node/subtree
     this.nodeId = nodeId; // Stable runtime identifier for React rendering/animation
   }
 }
@@ -23,6 +24,7 @@ function snapshotNode(node, extra = {}) {
     usn: node.usn,
     name: node.name,
     cgpa: node.cgpa,
+    isFrozen: Boolean(node.isFrozen),
     leftUsn: node.left ? node.left.usn : null,
     rightUsn: node.right ? node.right.usn : null,
     ...extra
@@ -37,16 +39,116 @@ export class StudentBST {
   constructor() {
     this.root = null;
     this._nextNodeId = 1;
+    this._frozenUsn = null; // At most 1 node can be frozen at a time
+  }
+
+  /**
+   * Internal lookup returning the live StudentNode reference (or null).
+   */
+  _findNode(usn) {
+    let current = this.root;
+    while (current !== null) {
+      if (usn === current.usn) return current;
+      current = usn < current.usn ? current.left : current.right;
+    }
+    return null;
+  }
+
+  /**
+   * Freeze a single node so no further insertions are allowed into it or its subtree.
+   * Enforces a maximum of 1 frozen node at a time.
+   */
+  freezeNode(usn) {
+    if (this.root === null) {
+      return {
+        success: false,
+        reason: 'empty',
+        message: 'The Binary Search Tree is empty. Nothing to freeze.'
+      };
+    }
+
+    const target = this._findNode(usn);
+    if (!target) {
+      return {
+        success: false,
+        reason: 'not_found',
+        message: `Student with USN ${usn} not found. Cannot freeze.`
+      };
+    }
+
+    if (target.isFrozen) {
+      return {
+        success: false,
+        reason: 'already_this',
+        frozenUsn: target.usn,
+        message: `Node USN ${target.usn} (${target.name}) is already frozen.`
+      };
+    }
+
+    if (this._frozenUsn !== null) {
+      const existing = this._findNode(this._frozenUsn);
+      const existingLabel = existing ? `USN ${existing.usn} (${existing.name})` : `USN ${this._frozenUsn}`;
+      return {
+        success: false,
+        reason: 'limit_reached',
+        frozenUsn: this._frozenUsn,
+        message: `Only 1 node can be frozen at a time. Unfreeze ${existingLabel} first.`
+      };
+    }
+
+    target.isFrozen = true;
+    this._frozenUsn = target.usn;
+
+    return {
+      success: true,
+      node: snapshotNode(target, { isRoot: target === this.root }),
+      message: `Node USN ${target.usn} (${target.name}) is now frozen. Further insertions to this node or its subtree are blocked.`
+    };
+  }
+
+  /**
+   * Unfreeze the currently frozen node (or the specified USN if it matches).
+   */
+  unfreezeNode(usn = this._frozenUsn) {
+    if (this._frozenUsn === null) {
+      return {
+        success: false,
+        reason: 'none_frozen',
+        message: 'No node is currently frozen.'
+      };
+    }
+
+    if (usn !== this._frozenUsn) {
+      return {
+        success: false,
+        reason: 'mismatch',
+        frozenUsn: this._frozenUsn,
+        message: `USN ${usn} is not frozen. Currently frozen node is USN ${this._frozenUsn}.`
+      };
+    }
+
+    const target = this._findNode(this._frozenUsn);
+    if (target) {
+      target.isFrozen = false;
+    }
+    this._frozenUsn = null;
+
+    return {
+      success: true,
+      node: target ? snapshotNode(target, { isRoot: target === this.root }) : null,
+      message: target
+        ? `Node USN ${target.usn} (${target.name}) has been unfrozen. Insertions are allowed again.`
+        : `Unfroze USN ${usn}. Insertions are allowed again.`
+    };
   }
 
   /**
    * Dynamically allocate and insert a new StudentNode into the BST.
-   * Rejects duplicate USNs.
+   * Rejects duplicate USNs and blocks insertions that encounter the frozen node.
    */
   insert(usn, name, cgpa) {
-    const newNode = new StudentNode(usn, name, cgpa, this._nextNodeId++);
-
     if (this.root === null) {
+      const newNode = new StudentNode(usn, name, cgpa, this._nextNodeId++);
       this.root = newNode;
       return {
         success: true,
@@ -79,8 +181,21 @@ export class StudentBST {
         };
       }
 
+      if (current.isFrozen) {
+        return {
+          success: false,
+          reason: 'frozen',
+          frozenUsn: current.usn,
+          frozenName: current.name,
+          comparisons,
+          path,
+          message: `Insertion blocked: Node USN ${current.usn} (${current.name}) is frozen. Further insertion to this node or its subtree is not allowed.`
+        };
+      }
+
       if (usn < current.usn) {
         if (current.left === null) {
+          const newNode = new StudentNode(usn, name, cgpa, this._nextNodeId++);
           current.left = newNode;
           path.push(usn);
           return {
@@ -97,6 +212,7 @@ export class StudentBST {
         current = current.left;
       } else {
         if (current.right === null) {
+          const newNode = new StudentNode(usn, name, cgpa, this._nextNodeId++);
           current.right = newNode;
           path.push(usn);
           return {
@@ -206,6 +322,17 @@ export class StudentBST {
     comparisons += 1;
     path.push(current.usn);
 
+    if (current.isFrozen) {
+      return {
+        deleted: false,
+        reason: 'frozen',
+        frozenUsn: current.usn,
+        comparisons,
+        path,
+        message: `Cannot delete frozen node USN ${current.usn} (${current.name}). Unfreeze it first.`
+      };
+    }
+
     const wasRoot = current === this.root;
     const deletedRecord = snapshotNode(current);
 
@@ -272,6 +399,17 @@ export class StudentBST {
       current.right,
       current
     );
+
+    if (successor.isFrozen) {
+      return {
+        deleted: false,
+        reason: 'frozen_successor',
+        frozenUsn: successor.usn,
+        comparisons,
+        path,
+        message: `Cannot delete USN ${current.usn} because its inorder successor USN ${successor.usn} (${successor.name}) is frozen. Unfreeze USN ${successor.usn} first.`
+      };
+    }
 
     const successorRecord = snapshotNode(successor);
 
@@ -429,6 +567,7 @@ export class StudentBST {
    */
   clear() {
     this.root = null;
+    this._frozenUsn = null;
   }
 
   /**
@@ -443,13 +582,16 @@ export class StudentBST {
    */
   getStats() {
     const totalNodes = this.getNodeCount();
+    const frozenNode = this._frozenUsn !== null ? this._findNode(this._frozenUsn) : null;
     return {
       totalStudents: totalNodes,
       totalNodes,
       height: this.getHeight(),
       leafCount: this.getLeafCount(),
       rootUsn: this.root ? this.root.usn : null,
-      rootName: this.root ? this.root.name : null
+      rootName: this.root ? this.root.name : null,
+      frozenUsn: frozenNode ? frozenNode.usn : null,
+      frozenName: frozenNode ? frozenNode.name : null
     };
   }
 
@@ -498,6 +640,7 @@ export class StudentBST {
         usn: node.usn,
         name: node.name,
         cgpa: node.cgpa,
+        isFrozen: Boolean(node.isFrozen),
         leftUsn: node.left ? node.left.usn : null,
         rightUsn: node.right ? node.right.usn : null,
         x,

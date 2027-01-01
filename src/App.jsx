@@ -37,6 +37,7 @@ export default function App() {
   const [searchResult, setSearchResult] = useState(null);
   const [lastSearchComparisons, setLastSearchComparisons] = useState(null);
   const [deleteResult, setDeleteResult] = useState(null);
+  const [freezeResult, setFreezeResult] = useState(null);
   const [highlightedUsn, setHighlightedUsn] = useState(null);
   const [searchPath, setSearchPath] = useState([]);
   const [rangeResult, setRangeResult] = useState(null);
@@ -166,8 +167,18 @@ export default function App() {
     setLastInsertResult(result);
 
     if (!result.success) {
-      pushToast('error', 'Duplicate USN Rejected', result.message);
-      logActivity('REJECTED', `Duplicate USN ${usn} rejected (${result.comparisons} comp)`);
+      if (result.reason === 'frozen') {
+        setIsPlayingTraversal(false);
+        setTraversalStepIndex(-1);
+        setRangeResult(null);
+        setHighlightedUsn(result.frozenUsn);
+        setSearchPath(result.path);
+        pushToast('warning', 'Insertion Blocked — Node Frozen', result.message);
+        logActivity('BLOCKED', `Insert USN ${usn} blocked by frozen node USN ${result.frozenUsn}`);
+      } else {
+        pushToast('error', 'Duplicate USN Rejected', result.message);
+        logActivity('REJECTED', `Duplicate USN ${usn} rejected (${result.comparisons} comp)`);
+      }
       return result;
     }
 
@@ -235,8 +246,14 @@ export default function App() {
       setTraversalStepIndex(-1);
 
       if (!result.deleted) {
-        pushToast('warning', 'Student not found. Nothing deleted.', `USN ${usn} does not exist in the BST.`);
-        logActivity('DELETE', `USN ${usn} not found. Nothing deleted.`);
+        if (result.reason === 'frozen' || result.reason === 'frozen_successor') {
+          setHighlightedUsn(result.frozenUsn);
+          pushToast('warning', 'Deletion Blocked — Node Frozen', result.message);
+          logActivity('BLOCKED', result.message);
+        } else {
+          pushToast('warning', 'Student not found. Nothing deleted.', `USN ${usn} does not exist in the BST.`);
+          logActivity('DELETE', `USN ${usn} not found. Nothing deleted.`);
+        }
         return result;
       }
 
@@ -314,6 +331,50 @@ export default function App() {
     setTraversalStepIndex(-1);
   };
 
+  const handleFreeze = useCallback(
+    (usn) => {
+      const result = bstRef.current.freezeNode(usn);
+      setFreezeResult(result);
+      setSearchDeleteTab('freeze');
+
+      if (!result.success) {
+        pushToast('warning', 'Cannot Freeze Node', result.message);
+        logActivity('BLOCKED', result.message);
+        return result;
+      }
+
+      setHighlightedUsn(usn);
+      setSearchPath([]);
+      setRangeResult(null);
+      setIsPlayingTraversal(false);
+      setTraversalStepIndex(-1);
+      setTreeVersion((v) => v + 1);
+
+      pushToast('info', `Node USN ${usn} Frozen`, 'Further insertions to this node or its subtree are now blocked.');
+      logActivity('FREEZE', result.message);
+      return result;
+    },
+    [pushToast, logActivity]
+  );
+
+  const handleUnfreeze = useCallback(
+    (usn) => {
+      const result = bstRef.current.unfreezeNode(usn);
+      setFreezeResult(result);
+
+      if (!result.success) {
+        pushToast('warning', 'Cannot Unfreeze Node', result.message);
+        return result;
+      }
+
+      setTreeVersion((v) => v + 1);
+      pushToast('success', `Node USN ${usn} Unfrozen`, 'Insertions to this node and its subtree are allowed again.');
+      logActivity('UNFREEZE', result.message);
+      return result;
+    },
+    [pushToast, logActivity]
+  );
+
   const handleConfirmResetTree = () => {
     bstRef.current.clear();
     setTreeVersion((v) => v + 1);
@@ -322,6 +383,7 @@ export default function App() {
     setSearchResult(null);
     setLastSearchComparisons(null);
     setDeleteResult(null);
+    setFreezeResult(null);
     clearAllHighlights();
     setShowResetModal(false);
     pushToast('info', 'BST Cleared', 'All student records removed. The tree is now empty (root = null).');
@@ -464,8 +526,13 @@ export default function App() {
               setActiveTab={setSearchDeleteTab}
               onSearch={handleSearch}
               onDelete={handleDelete}
+              onFreeze={handleFreeze}
+              onUnfreeze={handleUnfreeze}
+              frozenUsn={stats.frozenUsn}
+              frozenName={stats.frozenName}
               searchResult={searchResult}
               deleteResult={deleteResult}
+              freezeResult={freezeResult}
             />
           </div>
 
@@ -482,6 +549,9 @@ export default function App() {
               onClearHighlights={clearAllHighlights}
               onQuickSearch={handleSearch}
               onQuickDelete={handleDelete}
+              onQuickFreeze={handleFreeze}
+              onQuickUnfreeze={handleUnfreeze}
+              frozenUsn={stats.frozenUsn}
             />
           </div>
         </div>
@@ -514,8 +584,11 @@ export default function App() {
         <StudentsTable
           students={inorderStudents}
           highlightedUsn={highlightedUsn}
+          frozenUsn={stats.frozenUsn}
           onSearchUsn={(usn) => handleSearch(usn)}
           onDeleteUsn={(usn) => handleDelete(usn)}
+          onFreezeUsn={(usn) => handleFreeze(usn)}
+          onUnfreezeUsn={(usn) => handleUnfreeze(usn)}
         />
 
         {/* Operation History Log (real runtime operations only) */}
@@ -556,8 +629,12 @@ export default function App() {
                         ? 'bg-blue-50 text-blue-700'
                         : entry.type === 'RANGE'
                         ? 'bg-sky-50 text-sky-700'
-                        : entry.type === 'REJECTED'
+                        : entry.type === 'REJECTED' || entry.type === 'BLOCKED'
                         ? 'bg-amber-50 text-amber-800'
+                        : entry.type === 'FREEZE'
+                        ? 'bg-cyan-100 text-cyan-800'
+                        : entry.type === 'UNFREEZE'
+                        ? 'bg-teal-50 text-teal-800'
                         : 'bg-slate-100 text-slate-700'
                     }`}
                   >

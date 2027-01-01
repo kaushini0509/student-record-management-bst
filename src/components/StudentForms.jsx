@@ -6,7 +6,9 @@ import {
   AlertCircle,
   CheckCircle2,
   ArrowRight,
-  GitFork
+  GitFork,
+  Snowflake,
+  Unlock
 } from 'lucide-react';
 import { validateUsn, validateStudentName, validateCgpa } from '../bst/validation.js';
 
@@ -189,6 +191,37 @@ export function InsertStudentCard({ onInsert, lastInsertResult }) {
             </div>
           </div>
         )}
+
+        {lastInsertResult && !lastInsertResult.success && lastInsertResult.reason === 'frozen' && (
+          <div className="rounded-xl bg-cyan-50 border border-cyan-300 p-3 text-xs text-cyan-950 bst-panel-fade">
+            <div className="flex items-start gap-2">
+              <Snowflake className="w-4 h-4 text-cyan-700 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="font-bold text-cyan-900">Insertion Blocked (Frozen Node)</p>
+                <p className="mt-0.5 leading-snug">{lastInsertResult.message}</p>
+                <p className="mt-1 text-[11px] font-mono text-cyan-800 flex items-center flex-wrap gap-1">
+                  <span>Stopped at:</span>
+                  {lastInsertResult.path.map((u, idx) => (
+                    <React.Fragment key={`${u}-${idx}`}>
+                      <span
+                        className={`px-1.5 py-0.5 rounded border ${
+                          u === lastInsertResult.frozenUsn
+                            ? 'bg-cyan-600 text-white border-cyan-600 font-bold'
+                            : 'bg-white border-cyan-200'
+                        }`}
+                      >
+                        {u}
+                      </span>
+                      {idx < lastInsertResult.path.length - 1 && (
+                        <ArrowRight className="w-3 h-3 text-cyan-500" />
+                      )}
+                    </React.Fragment>
+                  ))}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </form>
     </section>
   );
@@ -199,13 +232,20 @@ export function SearchDeleteCard({
   setActiveTab,
   onSearch,
   onDelete,
+  onFreeze,
+  onUnfreeze,
+  frozenUsn,
+  frozenName,
   searchResult,
-  deleteResult
+  deleteResult,
+  freezeResult
 }) {
   const [searchUsn, setSearchUsn] = useState('');
   const [deleteUsn, setDeleteUsn] = useState('');
+  const [freezeUsn, setFreezeUsn] = useState('');
   const [searchError, setSearchError] = useState('');
   const [deleteError, setDeleteError] = useState('');
+  const [freezeError, setFreezeError] = useState('');
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -232,36 +272,62 @@ export function SearchDeleteCard({
     }
   };
 
+  const handleFreezeSubmit = (e) => {
+    e.preventDefault();
+    const check = validateUsn(freezeUsn, 'USN');
+    if (!check.valid) {
+      setFreezeError(check.error);
+      return;
+    }
+    setFreezeError('');
+    const result = onFreeze(check.value);
+    if (result?.success) {
+      setFreezeUsn('');
+    }
+  };
+
   return (
     <section
       id="search-delete-student"
       className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden"
     >
       {/* Tabs */}
-      <div className="grid grid-cols-2 bg-slate-100/90 p-1 border-b border-slate-200/80">
+      <div className="grid grid-cols-3 bg-slate-100/90 p-1 border-b border-slate-200/80 gap-0.5">
         <button
           type="button"
           onClick={() => setActiveTab('search')}
-          className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+          className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
             activeTab === 'search'
               ? 'bg-[#0B192C] text-white shadow-xs'
               : 'text-slate-600 hover:text-[#0B192C]'
           }`}
         >
           <Search className="w-3.5 h-3.5" />
-          Search Student
+          Search
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('delete')}
-          className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+          className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
             activeTab === 'delete'
               ? 'bg-[#0B192C] text-white shadow-xs'
               : 'text-slate-600 hover:text-[#0B192C]'
           }`}
         >
           <Trash2 className="w-3.5 h-3.5" />
-          Delete Student
+          Delete
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('freeze')}
+          className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer ${
+            activeTab === 'freeze'
+              ? 'bg-cyan-700 text-white shadow-xs'
+              : 'text-slate-600 hover:text-cyan-800'
+          }`}
+        >
+          <Snowflake className="w-3.5 h-3.5" />
+          Freeze
         </button>
       </div>
 
@@ -376,7 +442,7 @@ export function SearchDeleteCard({
               </p>
             )}
           </div>
-        ) : (
+        ) : activeTab === 'delete' ? (
           <div className="space-y-3.5 bst-panel-fade">
             <form onSubmit={handleDeleteSubmit} noValidate className="space-y-3">
               <div>
@@ -449,6 +515,97 @@ export function SearchDeleteCard({
                 <p>• Case 2: One Child — promoted into parent link</p>
                 <p>• Case 3: Two Children — replaced by inorder successor</p>
               </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3.5 bst-panel-fade">
+            {frozenUsn !== null ? (
+              <div className="rounded-xl bg-cyan-50 border border-cyan-300 p-3.5 text-xs space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <Snowflake className="w-4 h-4 text-cyan-700 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="font-bold text-cyan-950">
+                      1 Node Currently Frozen (Max Reached)
+                    </p>
+                    <p className="mt-0.5 text-cyan-800 leading-snug">
+                      USN <span className="font-mono font-bold">{frozenUsn}</span> ({frozenName}) is locked. Further insertions to this node or its subtree are blocked.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUnfreeze(frozenUsn)}
+                  className="w-full py-2 px-3 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  Unfreeze USN {frozenUsn}
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleFreezeSubmit} noValidate className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="freeze-usn"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Freeze a Node by USN <span className="text-slate-400 font-normal">(Max 1 node)</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="freeze-usn"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Enter USN to freeze"
+                      value={freezeUsn}
+                      onChange={(e) => {
+                        setFreezeUsn(e.target.value);
+                        if (freezeError) setFreezeError('');
+                      }}
+                      className={`flex-1 min-w-0 rounded-xl border px-3.5 py-2 text-sm font-mono bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 transition ${
+                        freezeError
+                          ? 'border-rose-400 focus:ring-rose-200'
+                          : 'border-slate-200 focus:border-cyan-500 focus:ring-cyan-100'
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white text-sm font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer"
+                    >
+                      <Snowflake className="w-4 h-4" />
+                      Freeze
+                    </button>
+                  </div>
+                  {freezeError && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      {freezeError}
+                    </p>
+                  )}
+                </div>
+              </form>
+            )}
+
+            {freezeResult && (
+              <div
+                className={`rounded-xl border p-3 text-xs flex items-start gap-2 bst-panel-fade ${
+                  freezeResult.success
+                    ? 'bg-cyan-50/70 border-cyan-200 text-cyan-950'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                {freezeResult.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-cyan-700 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <span className="leading-snug">{freezeResult.message}</span>
+              </div>
+            )}
+
+            {!freezeResult && frozenUsn === null && (
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl px-3 py-2.5 leading-relaxed">
+                Freezing locks <span className="font-semibold text-slate-700">1 node</span> in the BST so no further insertions (direct children or descendants) can pass through or attach to it. Unfreeze anytime to resume insertions.
+              </p>
             )}
           </div>
         )}

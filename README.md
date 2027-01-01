@@ -20,6 +20,7 @@ Implements a real, dynamic **Binary Search Tree (BST)** for managing student rec
 - **Display All Students:** Ascending USN table produced strictly via recursive **Inorder Traversal** (`Left → Root → Right`).
 - **Optimized Range Search:** Pruned BST traversal for `[Lower USN, Upper USN]` reporting matched records, visited nodes, and pruned subtrees.
 - **Tree Traversals:** **Inorder**, **Preorder**, and **Postorder**.
+- **Freeze 1 Node:** Lock any single node so no further insertions can attach to or pass through that node (or its subtree), protect frozen nodes (and frozen Case 3 inorder successors) from deletion, enforce a strict limit of 1 frozen node at a time, and support unfreezing anytime.
 - **Dynamic Tree Visualization:** ASCII tree diagram in the C program; interactive zoomable/pannable SVG tree in the web app.
 
 ## Run the C Program
